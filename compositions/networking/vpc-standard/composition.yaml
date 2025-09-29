@@ -1,0 +1,848 @@
+apiVersion: apiextensions.crossplane.io/v1
+kind: Composition
+metadata:
+  name: vpc.aws.platformref.crossplane.io
+  labels:
+    crossplane.io/xrd: xvpcs.aws.platformref.crossplane.io
+spec:
+  compositeTypeRef:
+    apiVersion: aws.platformref.crossplane.io/v1alpha1
+    kind: XVPC
+  writeConnectionSecretsToNamespace: crossplane-system
+  mode: Pipeline
+  pipeline:
+  - step: patch-and-transform
+    functionRef:
+      name: function-patch-and-transform
+    input:
+      apiVersion: pt.fn.crossplane.io/v1beta1
+      kind: Resources
+      resources:
+      - name: vpc
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: VPC
+          metadata:
+            labels:
+              component: vpc
+          spec:
+            forProvider:
+              cidrBlock: 10.0.0.0/16
+              enableDnsSupport: true
+              tags: {}
+              enableDnsHostnames: true
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: PatchSet
+          patchSetName: environmentTags
+        - type: FromCompositeFieldPath
+          fromFieldPath: spec.parameters.vpcCidr
+          toFieldPath: spec.forProvider.cidrBlock
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.tags.Name
+          transforms:
+          - type: string
+            string:
+              fmt: '%s-vpc'
+              type: Format
+        - type: ToCompositeFieldPath
+          fromFieldPath: status.atProvider.id
+          toFieldPath: status.vpcId
+        - type: FromCompositeFieldPath
+          fromFieldPath: status.publicSubnetIds
+          toFieldPath: metadata.annotations[connection.aws.platformref.crossplane.io/publicSubnetIds]
+          policy:
+            fromFieldPath: Optional
+          transforms:
+          - type: string
+            string:
+              type: Convert
+              convert: ToJson
+        - type: FromCompositeFieldPath
+          fromFieldPath: status.privateSubnetIds
+          toFieldPath: metadata.annotations[connection.aws.platformref.crossplane.io/privateSubnetIds]
+          policy:
+            fromFieldPath: Optional
+          transforms:
+          - type: string
+            string:
+              type: Convert
+              convert: ToJson
+        - type: FromCompositeFieldPath
+          fromFieldPath: status.securityGroupIds
+          toFieldPath: metadata.annotations[connection.aws.platformref.crossplane.io/securityGroupIds]
+          policy:
+            fromFieldPath: Optional
+          transforms:
+          - type: string
+            string:
+              type: Convert
+              convert: ToJson
+        connectionDetails:
+        - name: vpcId
+          type: FromFieldPath
+          fromFieldPath: status.atProvider.id
+        - name: publicSubnetIds
+          type: FromFieldPath
+          fromFieldPath: metadata.annotations[connection.aws.platformref.crossplane.io/publicSubnetIds]
+        - name: privateSubnetIds
+          type: FromFieldPath
+          fromFieldPath: metadata.annotations[connection.aws.platformref.crossplane.io/privateSubnetIds]
+        - name: securityGroupIds
+          type: FromFieldPath
+          fromFieldPath: metadata.annotations[connection.aws.platformref.crossplane.io/securityGroupIds]
+      - name: internet-gateway
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: InternetGateway
+          metadata:
+            labels:
+              component: igw
+          spec:
+            forProvider:
+              vpcIdSelector:
+                matchLabels:
+                  component: vpc
+                  aws.platformref.crossplane.io/network: ''
+              tags: {}
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: PatchSet
+          patchSetName: environmentTags
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.tags.Name
+          transforms:
+          - type: string
+            string:
+              fmt: '%s-igw'
+              type: Format
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.vpcIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+      - name: public-subnet
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: Subnet
+          metadata:
+            labels:
+              component: subnet
+              subnet-type: public
+          spec:
+            forProvider:
+              availabilityZone: us-east-1a
+              cidrBlock: 10.0.1.0/24
+              mapPublicIpOnLaunch: true
+              tags:
+                kubernetes.io/role/elb: '1'
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: PatchSet
+          patchSetName: environmentTags
+        - type: FromCompositeFieldPath
+          fromFieldPath: spec.parameters.clusterDiscoveryName
+          toFieldPath: spec.forProvider.tags
+          policy:
+            toFieldPath: MergeObjects
+          transforms:
+          - type: string
+            string:
+              type: Format
+              fmt: '{"kubernetes.io/cluster/%s":"shared"}'
+          - type: convert
+            convert:
+              toType: object
+              format: json
+        - type: FromCompositeFieldPath
+          fromFieldPath: spec.parameters.availabilityZone
+          toFieldPath: spec.forProvider.availabilityZone
+        - type: FromCompositeFieldPath
+          fromFieldPath: spec.parameters.publicSubnetCidrs[0]
+          toFieldPath: spec.forProvider.cidrBlock
+        - type: FromCompositeFieldPath
+          fromFieldPath: status.vpcId
+          toFieldPath: spec.forProvider.vpcId
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: metadata.labels.name
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.tags.Name
+          transforms:
+          - type: string
+            string:
+              fmt: '%s-public-subnet-a'
+              type: Format
+        - type: ToCompositeFieldPath
+          fromFieldPath: status.atProvider.id
+          toFieldPath: status.publicSubnetIds[0]
+      - name: public-route-table
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: RouteTable
+          metadata:
+            labels:
+              component: route-table
+              route-table-type: public
+          spec:
+            forProvider:
+              vpcIdSelector:
+                matchLabels:
+                  component: vpc
+                  aws.platformref.crossplane.io/network: ''
+              tags: {}
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.vpcIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: PatchSet
+          patchSetName: environmentTags
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.tags.Name
+          transforms:
+          - type: string
+            string:
+              fmt: '%s-public-rt'
+              type: Format
+      - name: public-route
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: Route
+          metadata:
+            labels:
+              component: route
+              route-table-type: public
+          spec:
+            forProvider:
+              destinationCidrBlock: 0.0.0.0/0
+              routeTableIdSelector:
+                matchLabels:
+                  component: route-table
+                  route-table-type: public
+                  aws.platformref.crossplane.io/network: ''
+              gatewayIdSelector:
+                matchLabels:
+                  component: igw
+                  aws.platformref.crossplane.io/network: ''
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.routeTableIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.gatewayIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+      - name: public-route-table-association
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: RouteTableAssociation
+          metadata:
+            labels:
+              component: route-table-association
+              subnet-type: public
+          spec:
+            forProvider:
+              routeTableIdSelector:
+                matchLabels:
+                  component: route-table
+                  route-table-type: public
+                  aws.platformref.crossplane.io/network: ''
+              subnetIdSelector:
+                matchLabels:
+                  component: subnet
+                  subnet-type: public
+                  aws.platformref.crossplane.io/network: ''
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.routeTableIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.subnetIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+      - name: nat-eip
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: EIP
+          metadata:
+            labels:
+              component: eip
+          spec:
+            forProvider:
+              tags: {}
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: PatchSet
+          patchSetName: environmentTags
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.tags.Name
+          transforms:
+          - type: string
+            string:
+              fmt: '%s-nat-eip'
+              type: Format
+      - name: nat-gateway
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: NATGateway
+          metadata:
+            labels:
+              component: nat
+          spec:
+            forProvider:
+              allocationIdSelector:
+                matchLabels:
+                  component: eip
+                  aws.platformref.crossplane.io/network: ''
+              subnetIdSelector:
+                matchLabels:
+                  component: subnet
+                  subnet-type: public
+                  aws.platformref.crossplane.io/network: ''
+              tags: {}
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: PatchSet
+          patchSetName: environmentTags
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.allocationIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.subnetIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.tags.Name
+          transforms:
+          - type: string
+            string:
+              fmt: '%s-nat'
+              type: Format
+      - name: private-subnet
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: Subnet
+          metadata:
+            labels:
+              component: subnet
+              subnet-type: private
+          spec:
+            forProvider:
+              availabilityZone: us-east-1a
+              cidrBlock: 10.0.2.0/24
+              mapPublicIpOnLaunch: false
+              tags:
+                kubernetes.io/role/internal-elb: '1'
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: PatchSet
+          patchSetName: environmentTags
+        - type: FromCompositeFieldPath
+          fromFieldPath: spec.parameters.clusterDiscoveryName
+          toFieldPath: spec.forProvider.tags
+          policy:
+            toFieldPath: MergeObjects
+          transforms:
+          - type: string
+            string:
+              type: Format
+              fmt: '{"kubernetes.io/cluster/%s":"shared"}'
+          - type: convert
+            convert:
+              toType: object
+              format: json
+        - type: FromCompositeFieldPath
+          fromFieldPath: spec.parameters.availabilityZone
+          toFieldPath: spec.forProvider.availabilityZone
+        - type: FromCompositeFieldPath
+          fromFieldPath: spec.parameters.privateSubnetCidrs[0]
+          toFieldPath: spec.forProvider.cidrBlock
+        - type: FromCompositeFieldPath
+          fromFieldPath: status.vpcId
+          toFieldPath: spec.forProvider.vpcId
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: metadata.labels.name
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.tags.Name
+          transforms:
+          - type: string
+            string:
+              fmt: '%s-private-subnet-a'
+              type: Format
+        - type: ToCompositeFieldPath
+          fromFieldPath: status.atProvider.id
+          toFieldPath: status.privateSubnetIds[0]
+      - name: private-route-table
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: RouteTable
+          metadata:
+            labels:
+              component: route-table
+              route-table-type: private
+          spec:
+            forProvider:
+              vpcIdSelector:
+                matchLabels:
+                  component: vpc
+                  aws.platformref.crossplane.io/network: ''
+              tags: {}
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: PatchSet
+          patchSetName: environmentTags
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.vpcIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.tags.Name
+          transforms:
+          - type: string
+            string:
+              fmt: '%s-private-rt'
+              type: Format
+      - name: private-route
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: Route
+          metadata:
+            labels:
+              component: route
+              route-table-type: private
+          spec:
+            forProvider:
+              destinationCidrBlock: 0.0.0.0/0
+              routeTableIdSelector:
+                matchLabels:
+                  component: route-table
+                  route-table-type: private
+                  aws.platformref.crossplane.io/network: ''
+              natGatewayIdSelector:
+                matchLabels:
+                  component: nat
+                  aws.platformref.crossplane.io/network: ''
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.routeTableIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.natGatewayIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+      - name: private-route-table-association
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: RouteTableAssociation
+          metadata:
+            labels:
+              component: route-table-association
+              subnet-type: private
+          spec:
+            forProvider:
+              routeTableIdSelector:
+                matchLabels:
+                  component: route-table
+                  route-table-type: private
+                  aws.platformref.crossplane.io/network: ''
+              subnetIdSelector:
+                matchLabels:
+                  component: subnet
+                  subnet-type: private
+                  aws.platformref.crossplane.io/network: ''
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.routeTableIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.subnetIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+      - name: security-group-cluster
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: SecurityGroup
+          metadata:
+            labels:
+              component: security-group
+              sg-role: cluster
+          spec:
+            forProvider:
+              description: EKS control plane security group
+              vpcIdSelector:
+                matchLabels:
+                  component: vpc
+                  aws.platformref.crossplane.io/network: ''
+              tags: {}
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: PatchSet
+          patchSetName: environmentTags
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.vpcIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.tags.Name
+          transforms:
+          - type: string
+            string:
+              fmt: '%s-eks-cluster-sg'
+              type: Format
+        - type: ToCompositeFieldPath
+          fromFieldPath: status.atProvider.id
+          toFieldPath: status.securityGroupIds[0]
+      - name: security-group-node
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: SecurityGroup
+          metadata:
+            labels:
+              component: security-group
+              sg-role: node
+          spec:
+            forProvider:
+              description: EKS node security group
+              vpcIdSelector:
+                matchLabels:
+                  component: vpc
+                  aws.platformref.crossplane.io/network: ''
+              tags: {}
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: PatchSet
+          patchSetName: environmentTags
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.vpcIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.tags.Name
+          transforms:
+          - type: string
+            string:
+              fmt: '%s-eks-node-sg'
+              type: Format
+        - type: ToCompositeFieldPath
+          fromFieldPath: status.atProvider.id
+          toFieldPath: status.securityGroupIds[1]
+      - name: sg-rule-cluster-api
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: SecurityGroupRule
+          metadata:
+            labels:
+              component: security-group-rule
+              sg-role: cluster
+          spec:
+            forProvider:
+              type: ingress
+              protocol: tcp
+              fromPort: 443
+              toPort: 443
+              description: Kubernetes API from node group
+              securityGroupIdSelector:
+                matchLabels:
+                  component: security-group
+                  sg-role: cluster
+                  aws.platformref.crossplane.io/network: ''
+              sourceSecurityGroupIdSelector:
+                matchLabels:
+                  component: security-group
+                  sg-role: node
+                  aws.platformref.crossplane.io/network: ''
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.securityGroupIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.sourceSecurityGroupIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+      - name: sg-rule-cluster-egress
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: SecurityGroupRule
+          metadata:
+            labels:
+              component: security-group-rule
+              sg-role: cluster
+              direction: egress
+          spec:
+            forProvider:
+              type: egress
+              protocol: '-1'
+              fromPort: 0
+              toPort: 0
+              description: Allow all outbound
+              cidrBlocks:
+              - 0.0.0.0/0
+              securityGroupIdSelector:
+                matchLabels:
+                  component: security-group
+                  sg-role: cluster
+                  aws.platformref.crossplane.io/network: ''
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.securityGroupIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+      - name: sg-rule-node-egress
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: SecurityGroupRule
+          metadata:
+            labels:
+              component: security-group-rule
+              sg-role: node
+              direction: egress
+          spec:
+            forProvider:
+              type: egress
+              protocol: '-1'
+              fromPort: 0
+              toPort: 0
+              description: Allow all outbound
+              cidrBlocks:
+              - 0.0.0.0/0
+              securityGroupIdSelector:
+                matchLabels:
+                  component: security-group
+                  sg-role: node
+                  aws.platformref.crossplane.io/network: ''
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.securityGroupIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+      - name: sg-rule-node-api
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: SecurityGroupRule
+          metadata:
+            labels:
+              component: security-group-rule
+              sg-role: node
+              direction: ingress
+          spec:
+            forProvider:
+              type: ingress
+              protocol: tcp
+              fromPort: 443
+              toPort: 443
+              description: Allow API server traffic from control plane
+              securityGroupIdSelector:
+                matchLabels:
+                  component: security-group
+                  sg-role: node
+                  aws.platformref.crossplane.io/network: ''
+              sourceSecurityGroupIdSelector:
+                matchLabels:
+                  component: security-group
+                  sg-role: cluster
+                  aws.platformref.crossplane.io/network: ''
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.securityGroupIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.sourceSecurityGroupIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+      - name: sg-rule-node-kubelet
+        base:
+          apiVersion: ec2.aws.upbound.io/v1beta1
+          kind: SecurityGroupRule
+          metadata:
+            labels:
+              component: security-group-rule
+              sg-role: node
+              direction: ingress
+          spec:
+            forProvider:
+              type: ingress
+              protocol: tcp
+              fromPort: 10250
+              toPort: 10250
+              description: Kubelet API from control plane
+              securityGroupIdSelector:
+                matchLabels:
+                  component: security-group
+                  sg-role: node
+                  aws.platformref.crossplane.io/network: ''
+              sourceSecurityGroupIdSelector:
+                matchLabels:
+                  component: security-group
+                  sg-role: cluster
+                  aws.platformref.crossplane.io/network: ''
+            providerConfigRef:
+              name: provider-aws
+        patches:
+        - type: PatchSet
+          patchSetName: commonRegion
+        - type: PatchSet
+          patchSetName: networkIdentity
+        - type: PatchSet
+          patchSetName: environmentLabel
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.securityGroupIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: spec.forProvider.sourceSecurityGroupIdSelector.matchLabels["aws.platformref.crossplane.io/network"]
+      patchSets:
+      - name: commonRegion
+        patches:
+        - type: FromCompositeFieldPath
+          fromFieldPath: spec.parameters.region
+          toFieldPath: spec.forProvider.region
+      - name: networkIdentity
+        patches:
+        - type: FromCompositeFieldPath
+          fromFieldPath: metadata.name
+          toFieldPath: metadata.labels["aws.platformref.crossplane.io/network"]
+      - name: environmentLabel
+        patches:
+        - type: FromCompositeFieldPath
+          fromFieldPath: spec.parameters.environment
+          toFieldPath: metadata.labels.environment
+      - name: environmentTags
+        patches:
+        - type: FromCompositeFieldPath
+          fromFieldPath: spec.parameters.environment
+          toFieldPath: spec.forProvider.tags.Environment
+  - step: auto-ready
+    functionRef:
+      name: function-auto-ready

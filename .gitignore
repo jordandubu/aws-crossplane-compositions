@@ -1,0 +1,46 @@
+# Editors & IDEs
+.vscode/
+.idea/
+*.code-workspace
+*.iml
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+*.crt
+*.der
+*.p12
+*.pfx
+*.kubeconfig
+kubeconfig
+kubeconfig-*
+
+# Dev environments
+.devbox/
+
+# Logs & temp files
+*.log
+*.tmp
+*.swp
+*.swo
+*.bak
+*.orig
+
+# Dependency & build artifacts
+node_modules/
+coverage/
+dist/
+build/
+venv/
+__pycache__/
+*.py[cod]
+
+# Crossplane packaging artifacts
+package-cache/
+xpkg/

@@ -1,0 +1,89 @@
+apiVersion: apiextensions.crossplane.io/v1
+kind: CompositeResourceDefinition
+metadata:
+  name: xvpcs.aws.platformref.crossplane.io
+spec:
+  group: aws.platformref.crossplane.io
+  names:
+    kind: XVPC
+    plural: xvpcs
+  claimNames:
+    kind: VPC
+    plural: vpcs
+    shortNames:
+    - vpc
+  connectionSecretKeys:
+  - vpcId
+  - publicSubnetIds
+  - privateSubnetIds
+  - securityGroupIds
+  defaultCompositionRef:
+    name: vpc.aws.platformref.crossplane.io
+  versions:
+  - name: v1alpha1
+    served: true
+    referenceable: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            properties:
+              parameters:
+                type: object
+                properties:
+                  vpcCidr:
+                    type: string
+                    description: CIDR block for the VPC (e.g. 10.0.0.0/16).
+                  environment:
+                    type: string
+                    default: sandbox
+                    description: Logical environment identifier used for labels and
+                      tags.
+                  region:
+                    type: string
+                    default: us-east-1
+                    description: AWS region for all managed resources.
+                  availabilityZone:
+                    type: string
+                    default: us-east-1a
+                    description: Single AZ identifier for initial rollout.
+                  publicSubnetCidrs:
+                    type: array
+                    description: List of public subnet CIDR blocks mapped to the configured
+                      AZ.
+                    minItems: 1
+                    items:
+                      type: string
+                  privateSubnetCidrs:
+                    type: array
+                    description: List of private subnet CIDR blocks mapped to the
+                      configured AZ.
+                    minItems: 1
+                    items:
+                      type: string
+                  clusterDiscoveryName:
+                    type: string
+                    default: internal
+                    description: Suffix used in the kubernetes.io/cluster/<name> discovery
+                      tag applied to subnets for EKS integration.
+            required:
+            - parameters
+          status:
+            type: object
+            properties:
+              vpcId:
+                type: string
+              publicSubnetIds:
+                type: array
+                items:
+                  type: string
+              privateSubnetIds:
+                type: array
+                items:
+                  type: string
+              securityGroupIds:
+                type: array
+                items:
+                  type: string

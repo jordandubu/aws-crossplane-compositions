@@ -1,0 +1,20 @@
+apiVersion: aws.platformref.crossplane.io/v1alpha1
+kind: VPC
+metadata:
+  name: sandbox-internal-vpc
+  namespace: crossplane-system
+spec:
+  compositionRef:
+    name: vpc.aws.platformref.crossplane.io
+  parameters:
+    vpcCidr: 10.70.0.0/16
+    region: us-east-1
+    availabilityZone: us-east-1a
+    environment: sandbox
+    publicSubnetCidrs:
+    - 10.70.0.0/20
+    privateSubnetCidrs:
+    - 10.70.16.0/20
+    clusterDiscoveryName: internal # faire avec l'id du secret
+  writeConnectionSecretToRef:
+    name: sandbox-internal-vpc-conn
