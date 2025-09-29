@@ -1,6 +1,6 @@
 # AWS Crossplane Compositions
 
-A curated catalog of reusable Crossplane compositions for provisioning AWS infrastructure. Each composition bundles an XRD, the corresponding Composition, optional functions, and ready-to-run claim examples so platform teams can offer safe abstractions to their internal users.
+A curated catalog of reusable Crossplane compositions for provisioning AWS infrastructure. Each composition bundles an XRD, the corresponding Composition, optional functions, and ready-to-run claim examples so platform teams can offer safe abstractions to their internal users. Maintained by the [Cyberhop](https://cyberhop.fr) team.
 
 ## Repository Layout
 
@@ -36,4 +36,3 @@ A curated catalog of reusable Crossplane compositions for provisioning AWS infra
 ## Contributing
 
 Contributions are welcome—open an issue or submit a pull request with your composition or improvements. Please include tests or validation steps (e.g., `kubectl` commands or Crossplane `kubectl xpkg` workflows) whenever possible and follow the `compositions/<domain>/<name>/` structure so the catalog stays easy to navigate.
-
